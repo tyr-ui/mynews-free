@@ -1,11 +1,12 @@
 import unittest
+from unittest.mock import patch
 import sys
 import urllib.error
 import urllib.parse
 from pathlib import Path
 from datetime import datetime, timedelta, timezone
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from src.collect import rss_items, bsky_items, merge_with_previous, score_article, categorize, collect_all, MAX_CATEGORY_ITEMS
+from src.collect import rss_items, bsky_items, merge_with_previous, score_article, categorize, collect_all, MAX_CATEGORY_ITEMS, retained_feed_counts
 from src.sources import configured_feeds, feed
 
 RSS = b'''<?xml version="1.0"?><rss><channel>
@@ -113,6 +114,29 @@ class TestCollectors(unittest.TestCase):
     def test_short_english_keywords_do_not_match_inside_words(self):
         self.assertEqual(categorize('Daily train report'), '話題')
         self.assertEqual(categorize('AI新モデルが登場'), 'AI')
+
+    def test_scores_only_retained_unique_articles_without_changing_merge(self):
+        now = datetime(2026, 11, 15, tzinfo=timezone.utc)
+        def item(key, hours, **extra):
+            return dict(id=key, title=key, url='https://example.org/' + key, category='野球',
+                        kind='news', published_at=(now - timedelta(hours=hours)).isoformat(), **extra)
+        old = [item('same', 5, feed_ids=['old'], score=99), item('older', 10)]
+        new = [item('same', 5, feed_ids=['new'], excerpt='updated'), item('newest', 1)]
+        with patch('src.collect.MAX_CATEGORY_ITEMS', 2):
+            with patch('src.collect.score_article', wraps=score_article) as scoring:
+                result = merge_with_previous(new, old, now=now)
+            self.assertEqual(scoring.call_count, 2)
+        self.assertEqual([entry['id'] for entry in result], ['newest', 'same'])
+        self.assertEqual(result[1]['feed_ids'], ['new', 'old'])
+        self.assertEqual(result[1]['excerpt'], 'updated')
+        self.assertEqual([entry['score'] for entry in result], [score_article(entry, now=now) for entry in result])
+        self.assertEqual(old[0]['score'], 99)
+
+    def test_retained_counts_match_membership_scan(self):
+        items = [{'feed_ids': ['a', 'a', 'b']}, {'feed_ids': ['b', 'c']}, {}, {'feed_ids': []}]
+        counts = retained_feed_counts(items)
+        for key in ('a', 'b', 'c', 'absent'):
+            self.assertEqual(counts[key], sum(key in item.get('feed_ids', []) for item in items))
 
     def test_scores_age_on_each_collection(self):
         now = datetime(2026, 11, 15, tzinfo=timezone.utc)
