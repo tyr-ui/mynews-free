@@ -109,3 +109,8 @@ python -m http.server 8000 -d site
 - https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax
 - https://support.google.com/trends/answer/3076011?hl=ja
 - https://endpoints.bsky.app/
+
+
+## 定型処理・開発コストの最適化（2026-12-04）
+- 収集・分類・重複排除・件数集計は既存Python/JSを維持し、AIは未知の障害分析や仕様・品質レビューに限定する。掲載候補の重複統合・件数上限の適用後に重要度を再計算し、収集元ごとの掲載件数は一度の走査で集計する。収集元・更新時刻・掲載件数上限・配信元メタデータ・評価式は変更しない。取得失敗・空データ拒否・鮮度表示は維持。
+- PR CIと定期収集で同じ `bash scripts/check.sh` を使用。PRは読み取り専用で記事収集・公開・書き込みを行わない。定期処理も従来どおり全テストを維持し、既存setup-nodeのnpmキャッシュを利用する。依存追加なし。fixtureで重複・上限後の再評価回数、スコア一致・収集元件数一致を確認する。実際の時間・通信量・料金・AI利用量は未測定。

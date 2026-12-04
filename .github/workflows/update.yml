@@ -28,14 +28,11 @@ jobs:
       - uses: actions/setup-node@v6
         with:
           node-version: '24'
+          cache: npm
       - name: 読書機能のテスト準備
         run: npm ci --ignore-scripts --no-audit --no-fund
       - name: テスト
-        run: |
-          python -m unittest discover -s tests -v
-          npm test
-          python scripts/build_reader_helper.py
-          git diff --exit-code -- site/mynews-reader.user.js
+        run: bash scripts/check.sh
       - name: ニュース取得
         run: python -m src.collect
       - name: 履歴をGitHubに保存

@@ -311,7 +311,6 @@ def merge_with_previous(new_items, old_items, now=None):
         entry['feed_ids'] = sorted(set(previous.get('feed_ids', [])) | set(item.get('feed_ids', [])))
         if previous and item.get('kind') != 'search_trend':
             entry['id'] = previous['id']
-        entry['score'] = score_article(entry, now=now)
         unique[key] = entry
     # Bound history by recency and category so one busy desk cannot crowd out all others.
     result, counts = [], Counter()
@@ -319,11 +318,18 @@ def merge_with_previous(new_items, old_items, now=None):
         category = entry.get('category', '話題')
         if counts[category] >= MAX_CATEGORY_ITEMS:
             continue
+        # Ranking is by publication time here; only retained unique entries need a fresh score.
+        entry['score'] = score_article(entry, now=now)
         result.append(entry)
         counts[category] += 1
         if len(result) >= MAX_ITEMS:
             break
     return result
+
+
+def retained_feed_counts(items):
+    """Count membership once per article, including articles present in several feeds."""
+    return Counter(feed_id for item in items for feed_id in set(item.get('feed_ids', [])))
 
 
 def run(output=OUTPUT):
@@ -338,8 +344,9 @@ def run(output=OUTPUT):
     # Do not overwrite a functional deployment with empty data if all sources fail.
     if not items:
         raise RuntimeError('All sources failed and no recent entries remain; refusing empty publish.')
+    retained = retained_feed_counts(items)
     for status in statuses:
-        status['retained_count'] = sum(status['id'] in item.get('feed_ids', []) for item in items)
+        status['retained_count'] = retained[status['id']]
     out = {
         'schema_version': 1, 'updated_at': iso_now(),
         'count': len(items), 'fetched_count': len(fresh),
